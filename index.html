@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+
+  <!-- Include the CesiumJS JavaScript and CSS files -->
+  <link rel="stylesheet" type="text/css" href="./style.css" />
+
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.125/Build/Cesium/Cesium.js"></script>
+
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.125/Build/Cesium/Widgets/widgets.css" rel="stylesheet" />
+
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@6/turf.min.js"></script>
+
+  <style>
+    html,
+    body,
+    #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    #infoBox {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      background-color: rgba(42, 42, 42, 0.8);
+      padding: 10px;
+      border-radius: 5px;
+      color: #fff;
+      z-index: 1;
+      display: none;
+      /* Hidden by default */
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="cesiumContainer" class="fullSize"></div>
+  <div id="infoBox"></div>
+
+  <script type="text/javascript">
+
+    // ==========================================
+    // CESIUM ION ACCESS TOKEN
+    // Replace with your own token
+    // ==========================================
+    Cesium.Ion.defaultAccessToken = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI2Y2EzZjlhMi0zMTdiLTRhZDktOTI1ZC1jMzU3YmZkZThjZTQiLCJpZCI6ODExNjUsImlhdCI6MTY3NDU0MzkzN30.QOZpNY9wcDdE0SOwsk0dKXj46MZMXNUCxh53kuwVwvg";
+
+    var viewer = new Cesium.Viewer("cesiumContainer", {
+      shouldAnimate: true,
+      animation: false,
+      timeline: false,
+    });
+
+    // ==========================================
+    // LOAD LAND USE GEOJSON
+    // ==========================================
+
+    var landUseDataSource = new Cesium.GeoJsonDataSource();
+
+    landUseDataSource.load("c-14.geojson").then(function () {
+
+      viewer.dataSources.add(landUseDataSource);
+
+      var entities = landUseDataSource.entities.values;
+
+      entities.forEach(function (entity) {
+
+        var landUse = entity.properties["Land_Use"].getValue();
+
+        var allotmentStatus = entity.properties["Allotment_Status"]
+          ? entity.properties["Allotment_Status"].getValue()
+          : null;
+
+        var extrudedHeight;
+        var material;
+
+        // Set properties based on Land Use
+
+        if (landUse === "Forest Area") {
+
+          extrudedHeight = 1.0;
+
+          material = new Cesium.ImageMaterialProperty({
+            image: "Forest.png"
+          });
+
+        } else if (landUse === "Park") {
+
+          extrudedHeight = 2.0;
+
+          material = new Cesium.ImageMaterialProperty({
+            image: "Park.jpg"
+          });
+
+        } else if (landUse === "Appartment") {
+
+          extrudedHeight = 220.0;
+          material = Cesium.Color.BLUE;
+
+        } else if (landUse === "Markaz C14") {
+
+          extrudedHeight = 150.0;
+          material = Cesium.Color.ORANGE;
+
+        } else if (
+          landUse === "Private Educational institute" ||
+          landUse === "School"
+        ) {
+
+          extrudedHeight = 10.0;
+          material = Cesium.Color.ORANGE;
+
+        } else if (landUse === "PLAY GROUND") {
+
+          extrudedHeight = 1.0;
+          material = Cesium.Color.SIENNA;
+
+        } else if (landUse === "Multi purpose event hall") {
+
+          extrudedHeight = 14.0;
+          material = Cesium.Color.GRAY;
+
+        } else if (landUse === "Shoping Center") {
+
+          extrudedHeight = 7.0;
+          material = Cesium.Color.GREEN;
+
+        } else {
+
+          extrudedHeight = 5.0;
+          material = Cesium.Color.BROWN;
+        }
+
+        // Adjust height and color based on allotment status only if it exists
+
+        if (allotmentStatus === "Alloted") {
+
+          extrudedHeight = 34.0;
+          material = Cesium.Color.SILVER;
+        }
+
+        entity.polygon.extrudedHeight =
+          new Cesium.ConstantProperty(extrudedHeight);
+
+        entity.polygon.material = material;
+
+        entity.polygon.outline = false;
+
+      });
+
+    });
+
+    // ==========================================
+    // LOAD ROAD GEOJSON
+    // ==========================================
+
+    var roadDataSource = new Cesium.GeoJsonDataSource();
+
+    roadDataSource.load("road.geojson").then(function (dataSource) {
+
+      // Convert polylines to polygons
+
+      var roadData = dataSource.entities.values;
+
+      var bufferedRoads = [];
+
+      roadData.forEach(function (entity) {
+
+        var polyline = entity.polyline;
+
+        var coordinates = polyline.positions
+          .getValue(Cesium.JulianDate.now())
+          .map(function (cartesian) {
+
+            var cartographic =
+              Cesium.Cartographic.fromCartesian(cartesian);
+
+            return [
+              Cesium.Math.toDegrees(cartographic.longitude),
+              Cesium.Math.toDegrees(cartographic.latitude)
+            ];
+          });
+
+        var lineString = turf.lineString(coordinates);
+
+        var buffered = turf.buffer(lineString, 5, {
+          units: 'meters'
+        });
+
+        bufferedRoads.push(buffered);
+
+      });
+
+      var roadGeoJson = turf.featureCollection(bufferedRoads);
+
+      // Load buffered polygons into Cesium
+
+      var bufferedRoadsDataSource =
+        Cesium.GeoJsonDataSource.load(roadGeoJson);
+
+      viewer.dataSources.add(bufferedRoadsDataSource).then(function () {
+
+        var roadEntities =
+          bufferedRoadsDataSource.entities.values;
+
+        roadEntities.forEach(function (entity) {
+
+          entity.polygon.material =
+            new Cesium.ColorMaterialProperty(
+              new Cesium.Color(0.647, 0.165, 0.165, 1.0)
+            );
+
+          entity.polygon.outline = false;
+
+        });
+
+      });
+
+    });
+
+    // ==========================================
+    // CAMERA VIEW
+    // ==========================================
+
+      viewer.camera.setView({
+        destination: Cesium.Cartesian3.fromDegrees(
+        72.90159,
+        33.68243,
+        1400
+      ),
+
+      orientation: {
+        heading: Cesium.Math.toRadians(0),
+        pitch: Cesium.Math.toRadians(-45),
+        roll: 0,
+      },
+    });
+
+    // ==========================================
+    // CLICK EVENT INFO BOX
+    // ==========================================
+
+    var infoBox = document.getElementById('infoBox');
+
+    var handler =
+      new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+
+    handler.setInputAction(function (movement) {
+
+      var pickedObject =
+        viewer.scene.pick(movement.position);
+
+      if (
+        Cesium.defined(pickedObject) &&
+        Cesium.defined(pickedObject.id)
+      ) {
+
+        var entity = pickedObject.id;
+
+        var landUse =
+          entity.properties["Land_Use"].getValue();
+
+        var height =
+          entity.polygon.extrudedHeight.getValue(
+            Cesium.JulianDate.now()
+          );
+
+        // Display information
+
+        var info =
+          "<strong>Land Use:</strong> " +
+          landUse +
+          "<br>";
+
+        info +=
+          "<strong>Extruded Height:</strong> " +
+          height +
+          " feet";
+
+        infoBox.innerHTML = info;
+
+        infoBox.style.display = 'block';
+
+      } else {
+
+        infoBox.style.display = 'none';
+      }
+
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK);
+
+  </script>
+
+</body>
+
+</html>
